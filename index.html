@@ -1,0 +1,506 @@
+<!doctype html>
+<!--
+  US map: home values, rents, income, race, commuting, crime and age of homes.
+
+  This file is only the page layout. The rest lives in:
+    css/style.css   how everything looks
+    js/*.js         what it does (loaded in order at the bottom of this file; see js/main.js first)
+
+  The ?v= number on the css and js links changes with every update, so a browser never mixes old saved files with
+  new ones (it is the same number as BUILD in js/config.js).
+
+  Words written like __THIS__ are filled in by build.py (data dates, counts, and the parts that differ
+  between the claude.ai version and the website version).
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>US Neighborhoods</title>
+    <meta name="description" content="US home values, rents, income, race, commuting, crime and age of homes, by ZIP code, Census tract and block group, on an OpenStreetMap street map." />
+    <meta name="claude:viewport-fit-sides" content="cover" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=League+Spartan:wght@600;700&family=Instrument+Sans:wght@400;500;600&display=swap"
+    />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+    <link rel="stylesheet" href="css/style.css?v=12251700" />
+    <style>
+      /* phones: the buttons that hide the menu and bring it back (see the start of the body) */
+      #menuHide,
+      .menu-down,
+      .menu-up {
+        display: none;
+      }
+      @media (max-width: 720px) {
+        #menuHide {
+          display: block;
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          opacity: 0;
+          pointer-events: none;
+        }
+        .menu-down {
+          display: grid;
+          place-items: center;
+          align-self: stretch;
+          min-height: 48px;
+          border-left: 1px solid #2c3343;
+        }
+        .menu-down,
+        .menu-up {
+          color: #ebe7dd;
+          cursor: pointer;
+          touch-action: manipulation;
+          -webkit-user-select: none;
+          user-select: none;
+          -webkit-tap-highlight-color: rgba(244, 163, 64, 0.4);
+        }
+        .menu-down svg,
+        .menu-up svg {
+          width: 26px;
+          height: 26px;
+          fill: none;
+          stroke: currentColor;
+          stroke-width: 2.5;
+          stroke-linecap: round;
+          stroke-linejoin: round;
+          pointer-events: none;
+        }
+        #menuHide:checked ~ .panel,
+        #menuHide:checked ~ #map .maplibregl-ctrl-top-right {
+          display: none;
+        }
+        #menuHide:checked ~ .menu-up {
+          display: grid;
+          place-items: center;
+          position: absolute;
+          z-index: 5;
+          left: 50%;
+          bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+          width: 56px;
+          height: 56px;
+          margin-left: -28px;
+          border-radius: 50%;
+          background: #161b25;
+          box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <!--
+      Phones: hiding the menu for a full-screen map. The two arrow labels tick and untick this box, and the styles
+      above do the rest. No script on purpose, so it works even while the map is loading or if a script fails.
+    -->
+    <input type="checkbox" id="menuHide" aria-label="Hide the menu" autocomplete="off" />
+    <div id="map" role="region" aria-label="Map of the United States"></div>
+
+    <aside class="panel" aria-label="Map controls">
+      <!-- ============ Views: which topic the map shows ============ -->
+      <div class="views" role="group" aria-label="Map">
+        <button type="button" id="vPrice" aria-pressed="false">Prices</button>
+        <button type="button" id="vIncome" aria-pressed="true">Income</button>
+        <button type="button" id="vRace" aria-pressed="false">Race</button>
+        <button type="button" id="vCommute" aria-pressed="false">Commute</button>
+        <button type="button" id="vCrime" aria-pressed="false">Crime</button>
+        <button type="button" id="vAge" aria-pressed="false">Age</button>
+        <!-- phones only: hide the menu -->
+        <label for="menuHide" class="menu-down" title="Hide the menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7" /></svg>
+        </label>
+      </div>
+
+      <!-- ============ Title, number, legend ============ -->
+      <section class="legend">
+        <h1 id="h1">Household income</h1>
+
+        <!-- big number, histogram legend, highlight range (filled in by panel.js and range.js) -->
+        <div class="big" id="bigRow">
+          <span class="num" id="bigNum"></span>
+          <span class="what" id="bigWhat"></span>
+        </div>
+        <button type="button" class="linkbtn" id="moreHint" hidden>No single-home estimates here. Show rough ones</button>
+        <div class="hist" id="hist" aria-hidden="true"></div>
+        <div id="rngRow">
+          <div class="dual">
+            <span class="fill" id="rngFill"></span>
+            <input type="range" id="rLo" min="0" max="1000" value="0" aria-label="Highlight from" />
+            <input type="range" id="rHi" min="0" max="1000" value="1000" aria-label="Highlight to" />
+          </div>
+          <div class="rngtxt">
+            <span id="rngText">Drag the ends to highlight a range</span>
+            <button type="button" class="linkbtn" id="rngReset" hidden>Show all</button>
+          </div>
+        </div>
+
+        <!-- Race view legend (filled in by race.js) -->
+        <div id="raceLegend" class="race" hidden></div>
+      </section>
+
+      <!-- ============ What to show ============ -->
+      <section class="choices">
+        <!-- Prices view: value or rent -->
+        <div class="seg" role="group" aria-label="Measure" id="measureSeg">
+          <button type="button" id="mValue" aria-pressed="true">Home value</button>
+          <button type="button" id="mRent" aria-pressed="false">Monthly rent</button>
+        </div>
+
+        <!-- Commute view: which way of getting to work -->
+        <div class="seg seg5" role="group" aria-label="Way to work" id="commuteSeg" hidden>
+          <button type="button" id="cDA" aria-pressed="true">Drive alone</button>
+          <button type="button" id="cCP" aria-pressed="false">Carpool</button>
+          <button type="button" id="cTR" aria-pressed="false">Transit</button>
+          <button type="button" id="cWB" aria-pressed="false">Walk, bike</button>
+          <button type="button" id="cWH" aria-pressed="false">At home</button>
+        </div>
+
+        <!-- Crime view: violent or property -->
+        <div class="seg" role="group" aria-label="Crime type" id="crimeSeg" hidden>
+          <button type="button" id="mViolent" aria-pressed="true">Violent crime</button>
+          <button type="button" id="mProperty" aria-pressed="false">Property crime</button>
+        </div>
+
+        <!-- Homes as dots, or areas from finest to coarsest -->
+        <div class="seg seg3" role="group" aria-label="Show" id="areaSeg">
+          <button type="button" id="dHomes" aria-pressed="true">Homes</button>
+          <button type="button" id="dBg" aria-pressed="false">Block groups</button>
+          <button type="button" id="dTract" aria-pressed="false">Tracts</button>
+          <button type="button" id="dZip" aria-pressed="false">ZIP codes</button>
+        </div>
+
+        <form class="search" id="search">
+          <input
+            id="q"
+            list="cityList"
+            placeholder="Go to a city or ZIP code"
+            autocomplete="off"
+            aria-label="City or ZIP code"
+          />
+          <button>Go</button>
+        </form>
+        <datalist id="cityList"></datalist>
+        <p class="msg" id="msg" role="status"></p>
+      </section>
+
+      <!-- ============ Everything else, folded away ============ -->
+      <section class="folds">
+        <details>
+          <summary>What am I looking at?</summary>
+          <p class="lede" id="lede"></p>
+          <p class="note" id="legendNote"></p>
+          <p class="note" id="scaleRow"><span id="scaleText"></span></p>
+        </details>
+        <details>
+          <summary>Map settings</summary>
+          <div class="settings">
+            <label class="tog" id="moreRow">
+              <input type="checkbox" id="tMore" autocomplete="off" /> Estimate more spots, less accurately
+              <small>Adds the rest of the country</small>
+            </label>
+            <label class="tog"><input type="checkbox" id="tBase" checked /> Street map</label>
+            <div class="opac" id="opacRow">
+              <label for="opac">Color strength</label>
+              <input type="range" id="opac" min="15" max="100" step="5" value="55" />
+              <output id="opacOut" for="opac">55%</output>
+            </div>
+            <div class="opac moderow">
+              <span>Map style</span>
+              <div class="seg" role="group" aria-label="Map style">
+                <button type="button" id="mLight" aria-pressed="true">Light</button>
+                <button type="button" id="mDark" aria-pressed="false">Dark</button>
+              </div>
+            </div>
+            <label class="tog"><input type="checkbox" id="tCity" checked /> Place names</label>
+            <label class="tog"><input type="checkbox" id="tState" checked /> State lines</label>
+            <label class="tog"><input type="checkbox" id="tBorders" /> Borders around areas</label>
+            <label class="tog"><input type="checkbox" id="tFit" /> Fit colors to the view</label>
+            <label class="tog" id="censusRow">
+              <input type="checkbox" id="tCensus" checked /> Census rent where Zillow has none <small id="nCensus"></small>
+            </label>
+          </div>
+        </details>
+        <details>
+          <summary>What's new</summary>
+          <p>Page version 12251700</p>
+          <p>
+            <strong>v23</strong>, Dec 25, 2026: zoomed all the way in, homes and buildings now show as their real shapes in every
+            city, instead of large overlapping dots.
+          </p>
+          <p>
+            <strong>v22</strong>, Dec 25, 2026: Orange County now has an estimate for each of 746,000 homes, tested the same way
+            (typical miss 8%).
+          </p>
+          <p>
+            <strong>v21</strong>, Dec 25, 2026: single-home estimates now cover 20 million homes in 16 more places: New York
+            City, New Jersey's suburbs, Chicago, Washington, Baltimore, Boston, Miami, Tampa, Orlando, Jacksonville,
+            Phoenix, Seattle, Minneapolis–St. Paul, Denver, Portland and San Diego. By default the map shows only homes
+            whose estimates passed a test on real sales. "Estimate more spots, less accurately", in Map settings, adds the
+            rest of the country.
+          </p>
+          <p>
+            <strong>v20</strong>, Dec 24, 2026: home values now show as dots across the whole country, zoomed out too, and
+            building by building in New York, Chicago, Philadelphia, Washington, Houston, Dallas, Phoenix, Miami and
+            Orange County. Place names sit on top of the dots and step aside up close. The menu is redesigned: the numbers
+            come first, and explanations and settings fold away.
+          </p>
+          <p>
+            <strong>v19</strong>, Dec 24, 2026: on phones, the down button at the top of the menu hides it, for a
+            full-screen map; the arrow button at the bottom brings it back.
+          </p>
+          <p>
+            <strong>v18</strong>, Dec 24, 2026: in Prices, zoomed in on the Bay Area or Los Angeles County, every home now
+            shows its own estimated value: dots first, then real building outlines up close.
+          </p>
+          <p>
+            <strong>v17</strong>, Nov 30, 2026: in the Age view, zoomed in close on California and Houston, buildings
+            now show as their real outlines instead of dots (website only).
+          </p>
+          <p>
+            <strong>v16</strong>, Nov 29, 2026: the Age view's colors now run the other way, as on the earlier
+            building-age maps: oldest crimson and red, newest blue and violet.
+          </p>
+          <p>
+            <strong>v15</strong>, Nov 29, 2026: sharper area outlines when zoomed in close (the closest map tiles are
+            now twice as precise).
+          </p>
+          <p>
+            <strong>v14</strong>, Nov 28, 2026: fixes crashes on phones. Area shapes now arrive as small map tiles for
+            just the part of the map on screen, in place of whole-state shape files, so the page uses a fraction of the
+            memory it did (it ran out on phones, especially around Los Angeles).
+          </p>
+          <p>
+            <strong>v13</strong>, Nov 28, 2026: the Age view shows every building's own year when you zoom in on New
+            York, Los Angeles, Chicago, Dallas–Fort Worth, Houston, Washington, Philadelphia, Miami, Phoenix, the Bay
+            Area and the California coast: 11.1 million buildings from city and county property records, each a dot
+            sized to its footprint. Elsewhere it keeps the area medians. (Website only: the building data is too large
+            for the claude.ai version.)
+          </p>
+          <p>
+            <strong>v12</strong>, Nov 12, 2026: the page's code is reorganized into separate, commented files (layout,
+            styles, and one script per feature). Nothing changes on the map.
+          </p>
+          <p>
+            <strong>v11</strong>, Nov 11, 2026: an Age view for the whole country: the median year homes were built, by
+            block group, tract or ZIP code. Race dots rebuilt from 2020 Census blocks, like censusdots: zoomed in there
+            is one dot per person, each inside its own street block, so parks, water and empty lots stay empty.
+          </p>
+          <p>
+            <strong>v10</strong>, Nov 10, 2026: an Advanced section holds "Fit colors to the view" and a new "Borders
+            around areas" switch; area borders are now off by default (hovering still outlines an area). A two-handle
+            slider under the legend highlights a range of values: areas inside it keep their color, everything else
+            fades almost away. The range stays on its values as the colors refit while you move around.
+          </p>
+          <p>
+            <strong>v9</strong>, Nov 10, 2026: two new views. Commute: the share of workers who drive alone, carpool,
+            take transit, walk or bike, or work from home, for block groups, tracts and ZIP codes. Crime: violent and
+            property crimes reported to the FBI in 2025 per 1,000 residents, for each city police and county sheriff
+            area.
+          </p>
+          <p>
+            <strong>v8</strong>, Nov 10, 2026: a light / dark map style under the background-map switch (it works with
+            the background map on or off); zoom in four levels further (to street level); the color-strength slider also
+            fades the roads drawn over the colors (stronger colors, fainter roads); race dots resized so each covers a
+            fixed patch of ground: they no longer pile up, sparse areas look sparse and cities fill in, so the dots
+            double as a population-density map. The map now opens on block groups with one national color scale, and the
+            area buttons run from finest to coarsest.
+          </p>
+          <p>
+            <strong>v7</strong>, Nov 10, 2026: three views at the top: Home prices, Income (median household income) and
+            Race (a dot map, one dot per 20 people up close); Census block groups as a third, finer set of areas; links
+            to the building-age maps removed.
+          </p>
+          <p>
+            <strong>v6</strong>, Nov 9, 2026: light background map instead of dark, so colors stay bright and the map
+            underneath reads; a Color strength slider sets how see-through the colors are.
+          </p>
+          <p>
+            <strong>v5</strong>, Nov 9, 2026: Census tracts as a second, finer set of areas (about 85,000, from the
+            Census 2020–2024 survey); the background map shows through more (lighter color layer, brighter roads and
+            water); the fitted or national color scale is chosen under the legend; the one-year change in hover is back.
+          </p>
+          <p>
+            <strong>v4</strong>, Nov 9, 2026: a background map (land, lakes, rivers and highways from open data), with
+            the colors as a see-through layer on top; the "Background map" switch turns it off for the plain colored
+            view. Two extra colors at each end of the scale mark the extremes. More town names as you zoom in.
+          </p>
+          <p>
+            <strong>v3</strong>, Nov 9, 2026: faster when zooming in: colors are applied per ZIP without rebuilding the
+            shapes (a new color scale repaints in a few milliseconds instead of redrawing every ZIP), the national
+            shapes stay on screen until a state's detailed shapes have loaded instead of leaving a blank gap, and
+            hovering no longer redraws shapes.
+          </p>
+          <p>
+            <strong>v2</strong>, Nov 9, 2026: colors fit the ZIP codes in view (switch "Fit colors to the view" off for
+            one national scale); a wider rainbow scale like the building-age map; ZIP shapes load about three times
+            lighter and are unpacked off the main thread, and detailed shapes start loading a zoom level early; city
+            labels prefer incorporated cities over same-named places (Mountain View, CA was misplaced).
+          </p>
+          <p>
+            <strong>v1</strong>, Nov 9, 2026: US map by ZIP code: Zillow typical home value and asking rent for
+            September 2026, with Census 2020–2024 median gross rent where Zillow has none.
+          </p>
+        </details>
+
+        <details>
+          <summary>About the data</summary>
+          <p>
+            <strong>Home value</strong> is the Zillow Home Value Index (ZHVI) for September 2026: the typical value of
+            homes in the ZIP code (single-family homes and condos, the middle third of values, i.e. the 35th to 65th
+            percentile, smoothed and seasonally adjusted). It is a model estimate of what homes are worth, not a sale
+            price or a median. The change is against September 2025.
+          </p>
+          <p>
+            <strong>Single homes' values</strong> are this map's own estimates for November 2026, not Zestimates. They come
+            from public property records (size, age, lot, bedrooms, condition and quality where the county lists them) and
+            actual sale prices. A first model learns prices from sales of the last five years, a second step adds how recent
+            sales nearby compared, the county's own valuation and the home's earlier sale. Prices are brought to today with
+            Zillow's ZIP index. In the Bay Area, Los Angeles, Orange and San Diego counties, sale prices are worked out from assessed
+            values, which reset to the price when a home sells and then rise by at most 2% a year; in the Bay Area and Los
+            Angeles each ZIP code's estimates were also matched to Zillow's published low, middle and high values.
+          </p>
+          <p>
+            <strong>How accurate they are.</strong> The most recent quarter of the test sales in each place was hidden
+            completely, then estimated. Half of the estimates were closer than: Fairfax County 5%, Orlando 7%, Maryland (Baltimore and the Washington suburbs) 7%, San Diego 8%, Orange County 8%, Minneapolis–St. Paul 8%, Seattle (King County) 8%, Phoenix 8%, Boston 8%, Washington 8%, Portland 9%, Miami 9%, Denver 9%, Tampa 9%, northern and central New Jersey 10%, Jacksonville 10%, New York City 10%, Chicago (Cook County) 11%. Los Angeles (8% for houses, 6% for condos) and the Bay
+            Area (7 to 12%) were tested on sales picked at random, an easier test by about one point. Only sales made after the
+            county set its values count, because some counties adjust a home's value once it sells. Obvious non-market
+            transfers are left out. Santa Clara, San Mateo and Marin counties publish no assessed values, and Alameda no home
+            sizes, so estimates there are rougher. New Jersey publishes no home sizes and its sales end in 2024. Orange
+            County publishes no home sizes either, so building outlines stand in for houses, and its condo sales are dated only to
+            within about five months. Its two- to four-unit buildings are left
+            out, because the county files them together with shops and larger buildings.
+          </p>
+          <p>
+            <strong>Not included by default</strong>: Philadelphia (typical miss 16%), New York's co-op buildings (13%), and
+            everything below. Texas counties, Atlanta's and many others don't publish sale prices or home details, so
+            single homes there can't be estimated and tested the same way.
+          </p>
+          <p>
+            <strong>"Estimate more spots"</strong> adds dots that illustrate each neighborhood's mix and are not estimates for
+            single homes: one dot for every 10 homes (houses, and homes lived in by their owners), placed at random in its
+            block group's 2020 Census blocks by population. Its value is drawn from the block group's own spread of
+            owner-reported home values (Census Bureau, American Community Survey 2020–2024, tables B25075 and B25032). Each ZIP
+            code's lower, middle and upper thirds are then moved to Zillow's typical values for November 2026. In Houston,
+            Dallas–Fort Worth and the Central Coast, every building up to about 1,000 square metres on the
+            ground gets one of its block group's values, larger buildings the higher ones.
+          </p>
+          <p>
+            <strong>Property records</strong>: assessors of Los Angeles, San Francisco, Alameda, Contra Costa, Santa Clara, San
+            Mateo, Marin, Sonoma, Solano, Napa and San Diego (SANDAG) counties; Orange
+            County's public parcel, assessment and property tax layers (OC Public Works, OC Treasurer-Tax Collector); New York City Department of Finance and
+            Department of City Planning; New Jersey Office of GIS (MOD-IV); Cook County Assessor; DC Office of Tax and Revenue;
+            Maryland Department of Planning and SDAT; Fairfax County; Philadelphia Office of Property Assessment and Department
+            of Records; MassGIS; Florida Department of Revenue; King County Assessor; Metropolitan Council (Minneapolis–St.
+            Paul); Maricopa County Assessor; City and County of Denver and the Colorado public parcel composite; Multnomah
+            County via PortlandMaps. Building outlines: the counties and USA Structures (FEMA, Oak Ridge National Laboratory).
+            No owner names are used.
+          </p>
+          <p>
+            <strong>Monthly rent</strong> is the Zillow Observed Rent Index (ZORI) for September 2026 where Zillow
+            publishes one (8,333 ZIP codes, mostly cities and suburbs): the typical asking rent for listed homes
+            and apartments, smoothed. Where Zillow has no rent, the map shows (striped) the Census Bureau's median gross
+            rent from the American Community Survey 2020–2024 5-year estimates, table B25064: what renters actually
+            paid, averaged over 2020–2024, including utilities. Census rents run well below Zillow asking rents because
+            they include long-time tenants, so compare striped ZIPs with each other, not with solid ones. Census caps
+            its figure at $3,500 ("$3,500 or more"). Each Census figure has a margin of error (90%), shown on hover.
+          </p>
+          <p>
+            <strong>Income</strong> is median household income (table B19013: the yearly income of all household
+            members, before taxes, in 2024 dollars), American Community Survey 2020–2024 5-year estimates, for ZIP Code
+            Tabulation Areas, tracts and block groups. Census caps it at $250,000.
+          </p>
+          <p>
+            <strong>Race</strong> is the 2020 Census (redistricting data, table P2: Hispanic or Latino, and not Hispanic
+            by race) for every census block, the same source censusdots.com uses. Zoomed in, the page draws one dot per
+            person (then one per 4, one per 20 as you zoom out), each placed at random within its block's footprint; in
+            cities a block is one street block, in the country it can be several square miles. Zoomed out, ready-made
+            dots stand for 100 or 500 people each. Counts are full 2020 counts, so they don't show change since then.
+          </p>
+          <p>
+            <strong>Age of homes</strong> is table B25035 (median year structure built), American Community Survey
+            2020–2024 5-year estimates: the year by which half of an area's housing units had been built, as reported by
+            residents. 1939 or earlier is the survey's oldest category. It covers homes only and is an area median.
+          </p>
+          <p><strong>Single buildings</strong> (zoomed in on a covered metro, Age view): year built from city and county property records. New York City and Chicago: building outlines with their construction year (NYC Building Footprints; City of Chicago Building Footprints). Philadelphia: Office of Property Assessment properties. Washington, DC: the assessor's residential, commercial and condominium records, placed on their lots. Phoenix: Maricopa County Assessor parcels. Dallas–Fort Worth: Tarrant, Collin and Denton county parcels from the TxGIO StratMap collection (Dallas County publishes no years). Miami: Miami-Dade Property Appraiser parcels. Los Angeles, Orange, the Bay Area, Santa Clara and the Central Coast, and Houston (Harris and Montgomery): county assessor rolls matched to building outlines, from the earlier building-age maps. Atlanta is missing: Fulton, DeKalb and Cobb counties publish no year built. Where a source gives a lot or property and not a building, the dot sits at the lot's center and its size comes from the living area; faded dots have an estimated year or one that couldn't be tied to the building. Assessor years can be the year of a major rebuild, and old buildings are sometimes given round estimated years.</p>
+          <p>
+            <strong>Commute</strong> is table B08301 (means of transportation to work), American Community Survey
+            2020–2024 5-year estimates: how workers aged 16 and over usually got to work in the survey week, as a share
+            of all workers. Transit includes bus, subway, rail and ferry; walk, bike combines walking and bicycling;
+            taxi, motorcycle and other means show on hover as Other. Areas with fewer than 20 workers are grey.
+          </p>
+          <p>
+            <strong>Crime</strong> is offenses known to law enforcement in 2025 from the FBI's Crime Data Explorer
+            (Crime in the United States 2025, tables 8 and 10), for agencies that reported all twelve months. Violent
+            crime is murder and nonnegligent manslaughter, rape, robbery and aggravated assault; property crime is
+            burglary, larceny-theft and motor vehicle theft. Each city police department covers its Census city (or town
+            or township) boundary, with the FBI's population for the rate; each county sheriff or county police
+            department covers its county outside those city areas, with residents estimated from Census block groups.
+            Cities that reported only part of the year are grey, as are county areas with no reporting county agency
+            (state police, campus, transit and tribal agencies are not mapped). A city force that also patrols its
+            county (Las Vegas Metropolitan, Charlotte-Mecklenburg) covers both. 66 city departments (1.0 million people), mostly regional departments that serve several towns, could not be matched to a boundary and are left out. These are crimes reported
+            to police: reporting rates differ by crime and place, and per-resident rates run high wherever many
+            visitors, workers or shoppers come in.
+          </p>
+          <p>
+            <strong>Block groups</strong> (the finest area choice) are subdivisions of tracts, usually 600 to 3,000
+            people; values, rents and incomes come from the same Census tables as tracts, with wider margins of error.
+            Zoomed out, tracts are shown.
+          </p>
+          <p>
+            <strong>Census tracts</strong> show median home value (table B25077: owners' own estimates of what their
+            home would sell for) and median gross rent (B25064), American Community Survey 2020–2024 5-year estimates,
+            with 90% margins of error on hover, on 2022 cartographic tract boundaries (2020 tracts). They are a
+            different source and time period from the Zillow ZIP figures and run lower. Census caps values at $2,000,000
+            and rents at $3,500.
+          </p>
+          <p>
+            <strong>ZIP codes</strong> are the Census Bureau's 2020 ZIP Code Tabulation Areas, which approximate ZIP
+            codes; PO-box-only ZIPs have no area. Zillow ZIPs are matched by their 5-digit code (7 Zillow value ZIPs and 4 rent ZIPs have no 2020
+            area and are left out). Grey areas have no estimate.
+          </p>
+          <p><strong>Street map</strong>: OpenFreeMap's Liberty style, built from OpenStreetMap data (© OpenStreetMap contributors, OpenMapTiles). The colors sit on it see-through, below its roads and names; the color-strength slider also fades the roads, so stronger colors mean fainter roads.</p>
+          <p>
+            Data downloaded November 30, 2026: Zillow Research public data (files.zillowstatic.com), Census ACS summary file and
+            2020 Census redistricting files (www2.census.gov), FBI Crime Data Explorer, 2020 cartographic boundaries and
+            the 2024 Gazetteer of places. Zillow data © Zillow, used under its research data terms.
+          </p>
+        </details>
+      </section>
+    </aside>
+    <!-- phones only: bring the menu back -->
+    <label for="menuHide" class="menu-up" title="Show the menu">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7" /></svg>
+    </label>
+
+    <div class="tip" id="tip" role="tooltip"></div>
+    <div class="loading" id="loading">Loading…</div>
+
+    <!-- Map libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/deck.gl@9.2.11/dist.min.js"></script>
+
+    <!-- This page's code, in load order. Each file only defines things; main.js (last) wires them up and starts the map. -->
+    <script src="js/site.js?v=12251700"></script>
+    <script src="js/config.js?v=12251700"></script>
+    <script src="js/state.js?v=12251700"></script>
+    <script src="js/data.js?v=12251700"></script>
+    <script src="js/tiles.js?v=12251700"></script>
+    <script src="js/display.js?v=12251700"></script>
+    <script src="js/basemap-street.js?v=12251700"></script>
+    <script src="js/map.js?v=12251700"></script>
+    <script src="js/colors.js?v=12251700"></script>
+    <script src="js/range.js?v=12251700"></script>
+    <script src="js/panel.js?v=12251700"></script>
+    <script src="js/race.js?v=12251700"></script>
+    <script src="js/homes.js?v=12251700"></script>
+    <script src="js/buildings.js?v=12251700"></script>
+    <script src="js/shapes.js?v=12251700"></script>
+    <script src="js/tooltip.js?v=12251700"></script>
+    <script src="js/labels.js?v=12251700"></script>
+    <script src="js/search.js?v=12251700"></script>
+    <script src="js/main.js?v=12251700"></script>
+  </body>
+</html>
