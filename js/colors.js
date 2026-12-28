@@ -90,7 +90,7 @@ function minStep(m, b) {
 function fitBreaks() {
   for (const m in MEASURES) BR[m] = MEASURES[m].breaks.slice();
   // single buildings span far more years than area medians, so they get their own national scale
-  if (BLDG_ON) BR.built = BUILDING_BREAKS.slice();
+  if (BLDG_ON || peopleSet() === 'age') BR.built = BUILDING_BREAKS.slice();
   if (pickScale()) BR.value = HOME_BREAKS.slice(); // homes in expensive areas (homes.js)
   FITTED = false;
   if (!ALL || !FIT) return;
@@ -123,6 +123,7 @@ function fitBreaks() {
 // push color positions to the map (only for areas whose color changed). ZIPs with Census rents also get c,
 // which turns on their stripes.
 function paintClasses() {
+  if (areasHidden()) return;
   const zip = DS === 'zip';
   // zoomed in on single buildings, only the areas around the view matter: recoloring the whole country (327,000
   // areas) each time buildings appear froze phones. The rest catch up when they come into view or on zooming out.
@@ -130,7 +131,7 @@ function paintClasses() {
     e = Infinity,
     s = -Infinity,
     n = Infinity;
-  if (BLDG_ON || (HD.on && map.getZoom() >= 7)) {
+  if ((BLDG_ON || HD.on || PDRAW.length) && map.getZoom() >= 7) {
     const b = map.getBounds(),
       dx = 2 * (b.getEast() - b.getWest()),
       dy = 2 * (b.getNorth() - b.getSouth());
@@ -150,8 +151,8 @@ function paintClasses() {
 // after a change of view, measure, areas, or a move of the map: recolor and redraw the legend
 function applyMeasure() {
   if (!ALL) return;
-  if (VIEW === 'race') {
-    updateRaceLegend();
+  if (groupedDots()) {
+    updatePeopleLegend();
     return;
   }
   fitBreaks();
@@ -163,5 +164,6 @@ function applyMeasure() {
   syncRange();
   applyRange();
   if (BLDG_ON || HD.on) renderBuildings();
+  if (PDRAW.length) renderPeople();
   drawHist();
 }

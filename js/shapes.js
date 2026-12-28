@@ -111,7 +111,7 @@ function drawShapes() {
       type: "Feature",
       properties: {
         c: `rgb(${t.col[at]},${t.col[at + 1]},${t.col[at + 2]})`,
-        o: t.lit(i) ? 1 : 0.09,
+        o: (t.lit(i) ? 1 : 0.09) * (t.faded ? FADE : 1),
         i: homes.length === 1 ? SHAPES.homes.push([t, i]) - 1 : -1,
       },
       geometry: { type: "Polygon", coordinates: o.rings },

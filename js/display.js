@@ -31,9 +31,19 @@ function setMode(dark) {
   if (map.loaded() || map.getLayer('states-line')) applyBase();
 }
 
+// ---- under dots for people, households, workers or homes the areas aren't drawn at all, which saves a lot of memory on
+// phones (unless their info box is on: it needs them there)
+const areasHidden = () => !!peopleSet() && !AREA_TIPS;
+function syncAreas() {
+  for (const id of LAYERS)
+    for (const l of ['-fill', '-hover'])
+      if (map.getLayer(id + l)) map.setLayoutProperty(id + l, 'visibility', areasHidden() ? 'none' : 'visible');
+  applyBorders();
+}
+
 // ---- outlines around every area: off by default (hovering still outlines the area under the pointer)
 function applyBorders() {
-  const visible = VIEW !== 'race' && bordersOn() ? 'visible' : 'none';
+  const visible = bordersOn() && !areasHidden() ? 'visible' : 'none';
   for (const id of LAYERS) if (map.getLayer(id + '-line')) map.setLayoutProperty(id + '-line', 'visibility', visible);
 }
 

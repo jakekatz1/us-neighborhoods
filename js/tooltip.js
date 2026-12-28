@@ -17,6 +17,9 @@ function setAreaTips(on) {
     localStorage.setItem('usmap-areatips', on ? 'on' : 'off');
   } catch (e) {}
   if (!on) tip.style.display = 'none';
+  syncAreas(); // under some dots the areas are only on the map while their box is wanted
+  K.clear();
+  applyMeasure();
 }
 
 // Census figures are capped ("top-coded") at both ends
@@ -151,11 +154,7 @@ function tipZillow(p) {
 
 // pointer moved over the map: outline the area under it and show its numbers
 function onMouseMove(e) {
-  if (VIEW === 'race') {
-    tip.style.display = 'none';
-    return;
-  }
-  const building = buildingTip(e.point);
+  const building = buildingTip(e.point) || incidentTip(e.point);
   if (building) {
     map.getCanvas().style.cursor = 'crosshair';
     showTip(building, e.point);

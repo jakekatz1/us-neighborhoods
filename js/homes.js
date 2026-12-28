@@ -1,21 +1,31 @@
 /*
   homes.js: Prices > Home value > Homes, zoomed out: a sample of the country's homes as dots.
 
-  Each dot stands for 250, 50 or 10 homes, depending on the zoom. There are two families of files:
-    s  real homes with this map's own estimates, in the metros where those passed the accuracy test. Always shown.
-    e  everywhere else, only with "Estimate more spots" on: stand-ins placed at random in a Census block, with a value
-       drawn from the block group's own spread of home values, moved to today's prices with Zillow's ZIP figures.
+  Each dot stands for 250, 50 or 10 homes, depending on the zoom. There are three families of files:
+    s  real homes with this map's own estimates, in the metros where those passed the accuracy test. Drawn in full color.
+    c  real homes whose value is rougher: the county's own figure moved to Zillow's level for the ZIP code (where sales
+       aren't public), or this map's estimate where it missed by more. Faded.
+    e  everywhere else: stand-ins placed at random in a Census block, with a value drawn from the block group's own
+       spread of home values, moved to today's prices with Zillow's ZIP figures. Faded.
+  "Less accurate homes, faded" in Map settings turns c and e off.
   From zoom 11, buildings.js draws every home (or building) where there are records; the "e" dots carry on
   elsewhere until zoom 13, and then the areas take over.
 
   Files (made by a separate script): hb/s0.wasm, hb/s1/x_y.wasm (zoom-4 tiles), hb/s2/x_y.wasm (zoom-7 tiles), and the
-  same for e; gzipped:
-  header (race.js), then x, y (uint16 × n, scaled to the box), then value (uint8 × n: 255 × ln(v / 10,000) / ln(2,000)).
+  same for c and e; gzipped:
+  header (people.js), then x, y (uint16 × n, scaled to the box), then value (uint8 × n: 255 × ln(v / 10,000) / ln(2,000)).
 */
 
 let SHOW_HOMES = true; // the "Homes" button; off: the areas alone
-let MORE_SPOTS = false; // the "Estimate more spots" setting
+let MORE_SPOTS = true; // the "Less accurate homes, faded" setting, remembered in this browser
+try {
+  MORE_SPOTS = localStorage.getItem('usmap-rough') !== 'off';
+} catch (e) {}
+const FADE = 0.55; // how strongly less accurate homes are drawn, next to the others
 const homesPicked = () => HAS_BUILDINGS && SHOW_HOMES && VIEW === 'price' && measure === 'value';
+
+// dots of any kind are on the map (homes, buildings, people, incidents)
+const dotsOn = () => BLDG_ON || HD.on || PDRAW.length > 0;
 
 const HD = {
   on: false, // sample dots are on the map
@@ -44,7 +54,7 @@ function hdKeys() {
   const L = hdLevel(),
     S = BKINDS.value.meta && BKINDS.value.meta.sample;
   if (L === null || !S) return [];
-  const families = MORE_SPOTS ? ['s', 'e'] : ['s'];
+  const families = MORE_SPOTS ? ['e', 'c', 's'] : ['s']; // drawn in this order: the tested ones on top
   if (L === 0) return families.map((f) => f + '0');
   const n = L === 1 ? 16 : 128,
     b = map.getBounds(),
@@ -76,7 +86,7 @@ async function loadHomeDots(key) {
     // from zoom 11 (all that is drawn from then on), then the rest
     const M = BKINDS.value.meta,
       split = key[1] === '2',
-      single = key[0] === 's' ? [M.tiles, M.r] : [M.metro, M.x];
+      single = { s: [M.tiles, M.r], c: [M.x, M.c], e: [M.metro] }[key[0]];
     let a = 0,
       z = n;
     for (let i = 0; i < n; i++) {
@@ -88,7 +98,7 @@ async function loadHomeDots(key) {
       xy[2 * j + 1] = ((y - box[1]) / h) * 65535;
       code[j] = q[i * step];
     }
-    HD.files.set(key, { n, outside: a, box, xy, code, buf: null });
+    HD.files.set(key, { n, rough: key[0] !== 's', outside: a, box, xy, code, buf: null });
   } catch (e) {
   } finally {
     HD.loading.delete(key);
@@ -199,7 +209,6 @@ const homeDotLayer = {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     }
     gl.uniform1i(this.u.palette, 0);
-    gl.uniform1f(this.u.opacity, Math.min(1, colorOpacity() + 0.35));
     dotBlending(gl);
     for (const f of HD.draw) {
       if (!f.buf) {
@@ -210,6 +219,7 @@ const homeDotLayer = {
       }
       gl.bindVertexArray(f.buf.vao);
       gl.uniformMatrix4fv(this.u.m, false, boxMatrix(matrix, f.box));
+      gl.uniform1f(this.u.opacity, Math.min(1, colorOpacity() + 0.35) * (f.rough ? FADE : 1));
       gl.uniform1f(this.u.width, homeDotSize(f.level, z) * map.getPixelRatio());
       gl.drawArrays(gl.POINTS, 0, z >= buildingsFrom() ? f.outside : f.n);
     }
@@ -222,7 +232,7 @@ const homeDotSize = (level, z) =>
   level === 0 ? (MORE_SPOTS ? 1.5 : 2.2) + 0.35 * Math.max(0, z - 3.5) : level === 1 ? 1.5 + 0.45 * (z - 5.5) : 1.8 + 0.85 * Math.max(0, z - 8);
 
 // the coarsest files, which stand in while others load
-const zoomedOutFiles = () => (MORE_SPOTS ? ['s0', 'e0'] : ['s0']).filter((k) => HD.files.has(k));
+const zoomedOutFiles = () => (MORE_SPOTS ? ['e0', 'c0', 's0'] : ['s0']).filter((k) => HD.files.has(k));
 
 // choose the files to draw for the view and color them for the current scale and highlight range; true if any
 function drawHomeDots() {
@@ -254,10 +264,10 @@ function fetchHomeDots() {
   const want = hdKeys();
   if (hdLevel() !== null) {
     loadHomeDots('s0'); // small; also stand in while others load
-    if (MORE_SPOTS) loadHomeDots('e0');
+    if (MORE_SPOTS) (loadHomeDots('c0'), loadHomeDots('e0'));
   }
   for (const k of want) loadHomeDots(k);
-  const keep = PHONE ? 4 : 16;
+  const keep = PHONE ? 6 : 20;
   for (const k of [...HD.files.keys()]) {
     if (HD.files.size <= keep) break;
     if (k[1] === '0' || want.includes(k)) continue;

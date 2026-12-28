@@ -6,7 +6,7 @@
 const on = (id, event, handler) => document.getElementById(id).addEventListener(event, handler);
 
 // ---- view tabs and measure buttons (panel.js)
-for (const [id, view] of VIEW_BUTTONS) on(id, 'click', () => (SITE.views.includes(view) ? setView(view) : openOtherSite(view)));
+for (const [id, view] of VIEW_BUTTONS) on(id, 'click', () => (isHere(view) ? setView(view) : openOtherSite(view)));
 on('mValue', 'click', () => setMeasure('value'));
 on('mRent', 'click', () => setMeasure('rent'));
 on('mViolent', 'click', () => setCrime('violent'));
@@ -15,6 +15,7 @@ for (const [id, m] of COMMUTE_BUTTONS) on(id, 'click', () => setCommute(m));
 
 // ---- which areas (map.js)
 on('dHomes', 'click', () => pickAreas('homes'));
+on('dPolice', 'click', () => pickAreas('police'));
 on('dBg', 'click', () => pickAreas('bg'));
 on('dTract', 'click', () => pickAreas('tract'));
 on('dZip', 'click', () => pickAreas('zip'));
@@ -32,7 +33,7 @@ on('tBase', 'change', applyBase);
 on('opac', 'input', (e) => {
   document.getElementById('opacOut').textContent = e.target.value + '%';
   applyBase();
-  if (VIEW === 'race') renderDots();
+  renderPeople();
 });
 on('detail', 'input', (e) => setDetail(+e.target.value));
 syncDetail();
@@ -56,6 +57,7 @@ on('tFit', 'change', (e) => {
 on('tBorders', 'change', applyBorders);
 on('tAreaTips', 'change', (e) => setAreaTips(e.target.checked));
 document.getElementById('tAreaTips').checked = AREA_TIPS;
+document.getElementById('tMore').checked = MORE_SPOTS;
 on('tMore', 'change', (e) => setMoreSpots(e.target.checked));
 on('tRent', 'change', (e) => {
   SHOW_RENTALS = e.target.checked;
@@ -75,10 +77,8 @@ map.on('moveend', () => {
   loadRoads(); // county roads (local background only)
   syncCities();
   if (ALL) applyMeasure(); // refit colors and redraw the legend for the new view
-  if (VIEW === 'race') {
-    showDots();
-    setHeader();
-  }
+  showPeople(); // Race, Income, Commute, Age, and Crime's incidents
+  if (groupedDots()) setHeader();
   showBuildings(); // Age, and Prices > Home value > Homes
 });
 

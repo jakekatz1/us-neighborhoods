@@ -45,6 +45,7 @@ function setDetail(level) {
   map.setPixelRatio(sharpness());
   if (!ALL) return; // still opening: the first load picks it up
   showBuildings();
+  showPeople();
   setHeader();
   applyMeasure();
 }

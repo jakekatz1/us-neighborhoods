@@ -2,7 +2,7 @@
   buildings.js: single buildings, zoomed in. Two kinds share this code (BKINDS below):
     age    the Age view: every building's year built, in the covered metros
     value  Prices > Home value: every home's estimated value, in the metros where the estimates passed the test.
-           With "Estimate more spots" on, also where they are rougher (see bldgKeys)
+           Where they are rougher they are drawn faded (see bldgKeys)
 
   Age: every building (or property) as a dot sized to its
   footprint and colored by the year it was built. Elsewhere, and zoomed out, the Age view shows area medians.
@@ -32,7 +32,7 @@ const BKINDS = {
 };
 for (const k of Object.values(BKINDS)) Object.assign(k, { meta: null, tiles: new Map(), dots: null, sig: "" });
 // the kind the page is on now, or null
-const bkind = () => (VIEW === "age" ? BKINDS.age : homesPicked() ? BKINDS.value : null);
+const bkind = () => (VIEW === "age" ? (SHOW_PEOPLE ? BKINDS.age : null) : homesPicked() ? BKINDS.value : null);
 
 const BLDGLOAD = new Set(); // tiles loading
 let BLDG_ON = false; // buildings are on the map right now
@@ -53,10 +53,13 @@ function bldgKeys(B = bkind()) {
       const at = x + "_" + y;
       if (B.meta.tiles[at]) out.push(at); // home values: the Bay Area and LA County
       if (B !== BKINDS.value) continue;
+      if (MORE_SPOTS) {
+        // the less accurate ones, faded and drawn first:
+        if (B.meta.metro[at]) out.push("m/" + at); // buildings with a value from their neighborhood's mix (homes.js)
+        if (B.meta.c[at]) out.push("c/" + at); // homes with the county's own value, where sales aren't public
+        if (B.meta.x[at]) out.push("x/" + at); // this map's estimates that missed by more: Detroit, Philadelphia...
+      }
       if (B.meta.r[at]) out.push("r/" + at); // the other metros that passed the test
-      if (!MORE_SPOTS) continue;
-      if (B.meta.x[at]) out.push("x/" + at); // single-home estimates that didn't: Philadelphia, New York co-ops
-      if (B.meta.metro[at]) out.push("m/" + at); // buildings with a value from their neighborhood's mix (homes.js)
     }
   return out;
 }
@@ -66,7 +69,7 @@ async function loadBldgTile(B, k) {
   if (B.tiles.has(k) || BLDGLOAD.has(id)) return;
   BLDGLOAD.add(id);
   const folder = k[1] === "/" ? k.slice(0, 2) : "",
-    homes = folder === "r/" || folder === "x/",
+    homes = folder === "r/" || folder === "x/" || folder === "c/",
     packed = homes || B === BKINDS.value && !folder;
   try {
     const ab = await gunzipAB(B.dir + "/" + folder + B.meta.z + "_" + k.slice(folder.length) + ".wasm");
@@ -115,6 +118,8 @@ async function loadBldgTile(B, k) {
       landlord: homes ? new Uint16Array(ab.slice(HEADER + 8 * n)) : null,
       miss: homes ? B.meta.miss[k] : 0, // the typical miss here, in percent
       mix: folder === "m/",
+      county: folder === "c/",
+      faded: folder !== "" && folder !== "r/",
     });
   } catch (e) {
   } finally {
@@ -284,7 +289,6 @@ const buildingDotLayer = {
     const px = map.getPixelRatio();
     gl.useProgram(this.program);
     dotBlending(gl);
-    gl.uniform1f(this.u.opacity, Math.min(1, colorOpacity() + 0.3));
     gl.uniform1f(this.u.least, 1.4 * px);
     gl.uniform1f(this.u.most, DOT_MOST * px);
     const every = drawEvery(); // 2 or 3 when the slider is on the fast side: skip through the numbers in the buffers
@@ -315,6 +319,7 @@ const buildingDotLayer = {
         read(2, 1, gl.UNSIGNED_BYTE, false, 1);
       }
       gl.uniformMatrix4fv(this.u.m, false, boxMatrix(matrix, t.box));
+      gl.uniform1f(this.u.opacity, Math.min(1, colorOpacity() + 0.3) * (t.faded ? FADE : 1));
       gl.uniform1f(this.u.perMetre, ((512 * 2 ** map.getZoom()) / t.metres) * px);
       gl.drawArrays(gl.POINTS, 0, Math.ceil(t.n / every));
     }
@@ -480,7 +485,8 @@ function buildingTip(point) {
   return t && dotTip(t, i);
 }
 function dotTip(t, i) {
-  if (t.mix) return null; // these show the neighborhood's mix of values: its own box appears instead
+  if (t.mix)
+    return tipTitle("Building") + tipNote("No records for single homes here. The color follows the mix of home values in this neighborhood, not this building");
   return bkind() === BKINDS.age ? buildingTipHtml(t.val[i], !!t.uncertain[i]) : homeTipHtml(dotRecord(t, i));
 }
 
@@ -492,6 +498,7 @@ function dotRecord(t, i) {
   return {
     v: BKINDS.value.read(t.val[i]),
     rough: !!t.uncertain[i],
+    county: t.county,
     kind: k < 3 ? k : 1,
     homes: k > 3 && k < 255 ? k - 2 : 1,
     coop: k === 255,
@@ -527,13 +534,15 @@ function homeTipHtml(h) {
   ].filter(Boolean);
   return (
     tipTitle(title) +
-    tipRow(h.rental ? "Each, if sold as a condo" : many ? "Typical home here" : "Estimated value", "~" + short$(h.v)) +
+    tipRow(h.rental ? "Each, if sold as a condo" : many ? "Typical home here" : h.county ? "Rough value" : "Estimated value", "~" + short$(h.v)) +
     (h.rental ? tipRow("Each, to a landlord", "~" + short$(h.landlord)) : "") +
     (facts.length ? tipNote(facts.join(" · ")) : "") +
     tipNote(
       (h.rental
         ? "This map’s own estimates. The color follows the condo price, learned from condos sold nearby"
-        : "This map’s own estimate, not a Zestimate or an appraisal") +
+        : h.county
+          ? "The county’s own value, adjusted to Zillow’s typical prices for this ZIP code. There are no public sales here to test it on"
+          : "This map’s own estimate, not a Zestimate or an appraisal") +
         (h.miss ? `. Typically off by about ${h.miss}% in this area` : "") +
         (h.rough ? ". Rougher here: the county doesn’t publish home sizes or sale-based values" : ""),
     )

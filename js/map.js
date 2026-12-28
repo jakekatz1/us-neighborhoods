@@ -116,7 +116,7 @@ function addAreaLayers() {
       ...common,
       id: id + '-fill',
       type: 'fill',
-      layout: shown(VIEW !== 'race'),
+      layout: shown(!areasHidden()),
       paint: { 'fill-color': fillColor(), 'fill-opacity': fillOpacity() },
     },
     'base-over'
@@ -136,7 +136,7 @@ function addAreaLayers() {
       ...common,
       id: id + '-line',
       type: 'line',
-      layout: shown(VIEW !== 'race' && bordersOn()),
+      layout: shown(bordersOn() && !areasHidden()),
       paint: {
         'line-color': '#11151d',
         'line-opacity': lineOpacity(),
@@ -149,6 +149,7 @@ function addAreaLayers() {
     ...common,
     id: id + '-hover',
     type: 'line',
+    layout: shown(!areasHidden()),
     paint: {
       'line-color': DARK ? '#ffffff' : '#1b1f27',
       'line-width': 2.5,
@@ -179,7 +180,7 @@ async function setDataset(ds, interim) {
   const loading = document.getElementById('loading');
   const names = { zip: 'ZIP codes', tract: 'Census tracts', crime: 'police areas', bg: 'block groups' };
   loading.textContent = 'Loading ' + names[ds] + '…';
-  loading.hidden = homesPicked(); // home dots don't wait for the areas
+  loading.hidden = homesPicked() || !!peopleSet(); // dots don't wait for the areas
 
   if (!DSDATA[ds]) await loadDataset(ds);
 

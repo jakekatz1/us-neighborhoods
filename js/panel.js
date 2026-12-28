@@ -56,7 +56,7 @@ function setHeader() {
 
   if (VIEW === "race") {
     const people = (+RACE_META?.people || 0).toLocaleString();
-    const per = RACE_PER() === 1 ? "one person" : RACE_PER() + " people";
+    const per = PEOPLE_PER() === 1 ? "one person" : PEOPLE_PER() + " people";
     return set(
       "United States, one dot per person",
       "Race and ethnicity",
@@ -69,7 +69,8 @@ function setHeader() {
     const lede =
       DS !== "crime" || !C
         ? "Loading police areas…"
-        : `Offenses reported to the FBI in 2025 per 1,000 residents, for <strong>${P.filter((p) => p.kind === "c" || p.kind === "k").length.toLocaleString()} city and county police areas</strong> covering ${(C.covered_pop / 1e6).toFixed(0)} million people. Across them: <strong>${((1000 * C.v) / C.covered_pop).toFixed(1)} violent</strong> and <strong>${((1000 * C.p) / C.covered_pop).toFixed(1)} property crimes</strong> per 1,000 residents.`;
+        : (INC.meta ? `Zoomed in, <strong>${INC.meta.n.toLocaleString()} reported offenses</strong> show one by one in ${INC.meta.cities.length} cities: ${INC.meta.cities.map((c) => c[0].replace(", MD", "")).join(", ")}. ` : "") +
+          `Offenses reported to the FBI in 2025 per 1,000 residents, for <strong>${P.filter((p) => p.kind === "c" || p.kind === "k").length.toLocaleString()} city and county police areas</strong> covering ${(C.covered_pop / 1e6).toFixed(0)} million people. Across them: <strong>${((1000 * C.v) / C.covered_pop).toFixed(1)} violent</strong> and <strong>${((1000 * C.p) / C.covered_pop).toFixed(1)} property crimes</strong> per 1,000 residents.`;
     return set(
       "United States, by police agency",
       "Reported crime",
@@ -86,6 +87,12 @@ function setHeader() {
         : "Census block group");
 
   if (VIEW === "age") {
+    if (SHOW_PEOPLE)
+      return set(
+        eyebrow,
+        "Age of homes",
+        `<strong>145 million homes</strong> as dots, colored by when they were built. Zoomed in, about 35 metro areas show every building with the year in its public record; elsewhere each home's dot follows its neighborhood's mix in the Census Bureau's 2020–2024 survey. Half of all US homes were built before <strong>1980</strong>.`,
+      );
     return set(
       eyebrow,
       "Age of homes",
@@ -93,6 +100,12 @@ function setHeader() {
     );
   }
 
+  if (VIEW === "commute" && SHOW_PEOPLE)
+    return set(
+      eyebrow,
+      "Getting to work",
+      `<strong>160 million workers</strong> as dots, colored by how they usually get to work, from the Census Bureau's 2020–2024 survey. Nationally, 68.8% drove alone, 8.5% carpooled, 3.2% took transit, 2.8% walked or biked and 15.1% worked from home. Pick block groups, tracts or ZIP codes to color areas by one way of getting to work.`,
+    );
   if (VIEW === "commute") {
     return set(
       eyebrow,
@@ -108,6 +121,12 @@ function setHeader() {
   ).map((p) => p[prop]);
   const md = vals.length ? short$(median(vals)) : "—";
 
+  if (VIEW === "income" && SHOW_PEOPLE)
+    return set(
+      eyebrow,
+      "Household income",
+      `<strong>130 million households</strong> as dots, colored by yearly income, from the Census Bureau's 2020–2024 survey. Each neighborhood has its real mix of incomes, so you can see rich and poor households side by side; which home has which income is not public and not shown.`,
+    );
   if (VIEW === "income") {
     return set(
       eyebrow,
@@ -118,8 +137,8 @@ function setHeader() {
   const lede = homesPicked()
     ? `<strong>${ownHomes()} homes</strong> with this map's own estimates, as dots colored by value, in ${METRO_NAMES}. Zoomed out, each dot stands for 250, 50 or 10 homes; zoomed in, every home has its own.` +
       (MORE_SPOTS
-        ? ` Everywhere else the dots show each neighborhood's mix, not single homes: the values owners reported to the Census Bureau, moved to today's prices with Zillow's figures.`
-        : ` "Estimate more spots" under Map settings covers the rest of the country, less accurately.`)
+        ? ` <strong>Faded dots are less accurate</strong>: ${roughHomes()} real homes with rougher values, in Detroit, Cleveland, Philadelphia, Houston, Dallas–Fort Worth, Austin, San Antonio, Atlanta's suburbs, Nashville, St. Louis, Milwaukee, Salt Lake City and Long Island among others, and in the rest of the country, dots that show each neighborhood's mix, not single homes.`
+        : ` "Less accurate homes, faded" under Map settings covers the rest of the country.`)
     : DS === "zip"
       ? `<strong>${vals.length.toLocaleString()} ZIP codes</strong> colored by Zillow's typical home value for ${monthName(META.zhvi_month)}, or by monthly rent. Half of these ZIPs have a typical value under <strong>${md}</strong>.`
       : `${areasLine} colored by median home value or median rent, from the Census Bureau's 2020–2024 survey. Half of these areas have a median value under <strong>${md}</strong>.`;
@@ -130,7 +149,7 @@ function setHeader() {
 // Legend
 // ---------------------------------------------------------------------------
 function drawHist() {
-  if (!ALL || VIEW === "race") return;
+  if (!ALL || groupedDots()) return;
   const vis = inView();
   $("hist").innerHTML = histogramSVG(vis);
   $("scaleText").textContent = FIT
@@ -200,16 +219,24 @@ function histogramSVG(vis) {
 }
 
 const METRO_NAMES =
-  "the Bay Area, Los Angeles, Orange County, San Diego, New York and New Jersey, Chicago, Washington and Baltimore, Boston, Miami, Tampa, Orlando, Jacksonville, Phoenix, Seattle, Minneapolis–St. Paul, Denver and Portland";
+  "the Bay Area, Los Angeles, Orange County, San Bernardino County, San Diego, New York and New Jersey, Connecticut, Boston, Chicago, Washington and Baltimore, Miami, Tampa, Orlando, Jacksonville, Charlotte, Raleigh, Pittsburgh, Columbus, Phoenix, Seattle, Minneapolis–St. Paul, Denver and Portland";
 const ownHomes = () => {
   const c = BKINDS.value.meta && BKINDS.value.meta.count;
   return c ? (c.homes / 1e6).toFixed(1) + " million" : "Millions of";
 };
 
-// "Estimate more spots, less accurately": the switch in Map settings, and the link under the legend where there is no home
+const roughHomes = () => {
+  const c = BKINDS.value.meta && BKINDS.value.meta.count;
+  return c && c.rough ? (c.rough / 1e6).toFixed(1) + " million" : "millions of";
+};
+
+// "Less accurate homes, faded": the switch in Map settings, and the link under the legend where there is no home
 // with an estimate in view
 function setMoreSpots(on) {
   MORE_SPOTS = $("tMore").checked = on;
+  try {
+    localStorage.setItem("usmap-rough", on ? "on" : "off");
+  } catch (e) {}
   setHeader();
   showBuildings();
   applyMeasure();
@@ -233,6 +260,13 @@ function homesInMiddle() {
   }
   return fpZoom(BKINDS.value) && bldgKeys().some((k) => BKINDS.value.dots.has(k));
 }
+
+// what the dots are, for the views where each stands for a household or home the survey counted
+const dotNote = (one, what) => {
+  if (!PDRAW.length) return "";
+  const per = PEOPLE_PER();
+  return ` <b>Each dot is ${per === 1 ? "one " + one : per + " " + one + "s"}</b>, placed at random in the right neighborhood and colored by ${per === 1 ? "its " + what : "their middle " + what + "; <b>zoom in</b> to see the full mix"}. The numbers are each block group's own, from the survey; no dot is a particular ${one}.`;
+};
 
 // [big number, what it is, note under the legend] for the current measure
 function legendText(vis) {
@@ -258,18 +292,19 @@ function legendText(vis) {
       med ? String(Math.round(med)) : "—",
       `median year built, buildings in view<br>county and city property records`,
       scale +
-        ` Each dot is one building (or one property where the records have no outline), sized to its footprint and colored by the year it was built. Faded ones have an estimated year or one that couldn't be confirmed. Zoomed in close on California and Houston, buildings show as their real outlines; gray ones have no year on record. Building records cover ${bldgMetroList()}; the faint colors underneath are area medians.`,
+        ` Each dot is one building (or one property where the records have no outline), sized to its footprint and colored by the year it was built. Faded ones have an estimated year or one that couldn't be confirmed. Zoomed in close on California and Houston, buildings show as their real outlines; gray ones have no year on record. The faded dots between them stand for homes without a public record: one per home, with an age drawn from the neighborhood's mix.`,
     ];
   }
   if (measure === "built") {
     const zoomIn =
       HAS_BUILDINGS && BKINDS.age.meta
-        ? ` <b>Zoom in</b> on ${bldgMetroList()} to see every building's own year.`
+        ? ` <b>Zoom in</b> to see every building's own year in about 35 metro areas (${(BKINDS.age.meta.n / 1e6).toFixed(0)} million buildings).`
         : "";
     return [
       med ? yr(med) : "—",
       `median ${U.one} in view, median year homes were built<br>Census survey, 2020–2024`,
       scale +
+        dotNote("home", "age") +
         ` The year by which half of an area's homes (houses and apartments, lived-in or vacant) had been built, as residents reported it. Purple is oldest; "1939 or earlier" is the oldest answer the survey records.` +
         zoomIn +
         zoomNote,
@@ -308,13 +343,21 @@ function legendText(vis) {
         pop += p.pop;
         count += p.n[col];
       }
+    // inside one large city no area's middle may be in view: use the area under the middle of the map
+    let where = "in view";
+    if (!pop && map.getLayer("crime-fill")) {
+      const f = map.queryRenderedFeatures(map.project(map.getCenter()), { layers: ["crime-fill"] })[0],
+        p = f && BYZ.get(f.id);
+      if (p && p.n && p.n[col] != null) [pop, count, where] = [p.pop, p.n[col], "in " + p.name];
+      else if (!map.areTilesLoaded()) map.once("idle", drawHist); // its shape is still on the way
+    }
     const kinds =
       measure === "violent"
         ? "Violent crime: murder, rape, robbery and aggravated assault."
         : "Property crime: burglary, theft and motor vehicle theft.";
     return [
       pop ? ((1000 * count) / pop).toFixed(1) : "—",
-      `${measure} crimes per 1,000 residents in view<br>reported to the FBI, 2025`,
+      `${measure} crimes per 1,000 residents ${where}<br>reported to the FBI, 2025`,
       scale +
         ` Bars count police areas. ${kinds} Rates are per resident, so downtowns, tourist spots and towns with big stores or highway stops look high: visitors are victims too but not residents. Only crimes reported to police count. <b>Grey</b>: no county agency reported for 2025 (often state police patrol there), a city reported part of the year, or too few residents.`,
     ];
@@ -325,14 +368,16 @@ function legendText(vis) {
       med ? short$(med) : "—",
       `median ${areaWord} in view, median household income<br>Census survey, 2020–2024`,
       scale +
-        ` Median yearly income of households (all sources, before taxes), in 2024 dollars, averaged over the 2020–2024 survey. Grey areas have too few households for an estimate.` +
+        dotNote("household", "income") +
+        ` The number above is the median ${areaWord}'s. Median yearly income of households (all sources, before taxes), in 2024 dollars, averaged over the 2020–2024 survey. Grey areas have too few households for an estimate.` +
         zoomNote,
     ];
   }
 
   // Prices, homes as dots
   if (measure === "value" && (BLDG_ON || HD.on)) {
-    const own = bldgKeys(BKINDS.value).some((k) => k[0] !== "m" && k[0] !== "x"),
+    const own = bldgKeys(BKINDS.value).some((k) => k[0] !== "m" && k[0] !== "x" && k[0] !== "c"),
+      county = bldgKeys(BKINDS.value).some((k) => k[0] === "x" || k[0] === "c"),
       close = BLDG_ON;
     return [
       med ? short$(med) : "—",
@@ -344,12 +389,14 @@ function legendText(vis) {
       scale +
         (close && own
           ? ` Each dot or outline is a house, condo building or small (two to four unit) building, <b>estimated by this map</b> from county property records and recent sales. <b>Not Zestimates</b>. On sales the model had not seen, the typical miss was 5 to 11%, depending on the metro (hover or tap a home for its area's). Remodels and views often aren't in the records, so single homes can be well off. Rental buildings with five or more apartments (San Francisco, Los Angeles, San Diego and Boston) show what a typical apartment there would likely sell for as a condo, so they compare with the homes around them; they are left out of the number above. Shops and offices have no estimate. Rougher in Santa Clara, San Mateo, Marin and Alameda counties.` +
-            (MORE_SPOTS ? ` Philadelphia's are off by about 16%, and New York's co-op buildings by 13%. New York's rental buildings are rougher too.` : "")
+            (MORE_SPOTS ? ` <b>Faded</b> homes are less accurate (tap one to see why).` : "")
+          : close && county
+            ? ` These homes are <b>faded because their values are rougher</b>. In most of these places sales aren't public, so each home shows its county's own value, moved to Zillow's typical prices for the ZIP code; there was nothing to test it on. In Detroit, Cleveland and Philadelphia the map's own estimates missed by 14 to 29%. Tap a home to see which it is.`
           : close
             ? ` Each dot is a real building, but its color is <b>not an estimate for that building</b>: it is one value from its block group's own mix, with bigger buildings given the higher ones. Good for comparing neighborhoods, not single homes.`
             : ` Each dot stands for about <b>${homesPerDot()} homes</b> ${
                 MORE_SPOTS
-                  ? `. In ${METRO_NAMES} they are real homes with this map's own estimates; elsewhere they follow each block group's mix of values and sit somewhere in the right Census block, not on a particular home`
+                  ? `. In ${METRO_NAMES} they are real homes with this map's own estimates. <b>Faded dots are less accurate</b>: homes with rougher values, or, away from big cities, stand-ins that follow each block group's mix and sit somewhere in the right Census block`
                   : "and is a real home with this map's own estimate"
               }. <b>Zoom in</b> to see every home.`),
     ];
@@ -415,12 +462,26 @@ const pressed = (id) => $(id).getAttribute("aria-pressed") === "true";
 
 // the "Show" buttons: homes as dots (Home value only), or one of the area sets
 function syncAreaButtons() {
-  const homes = VIEW === "price" && measure === "value" && HAS_BUILDINGS;
-  $("dHomes").hidden = !homes;
-  $("areaSeg").classList.toggle("four", homes);
-  const now = homesPicked() ? "homes" : AREAS;
-  for (const [id, k] of [["dHomes", "homes"], ["dBg", "bg"], ["dTract", "tract"], ["dZip", "zip"]])
+  const crime = VIEW === "crime",
+    dots = VIEW === "price" ? measure === "value" && HAS_BUILDINGS : VIEW !== "race";
+  $("dHomes").hidden = !dots;
+  $("dHomes").textContent = { income: "Households", commute: "Workers", crime: "Incidents" }[VIEW] || "Homes";
+  $("dPolice").hidden = !crime;
+  for (const id of ["dBg", "dTract", "dZip"]) $(id).hidden = crime;
+  $("areaSeg").classList.toggle("four", dots && !crime);
+  const on = homesPicked() || (VIEW !== "price" && SHOW_PEOPLE),
+    now = on ? "homes" : crime ? "police" : AREAS;
+  for (const [id, k] of [["dHomes", "homes"], ["dPolice", "police"], ["dBg", "bg"], ["dTract", "tract"], ["dZip", "zip"]])
     $(id).setAttribute("aria-pressed", String(k === now));
+  syncLegend();
+}
+
+// Race, and Commute's worker dots, have a legend of their own (people.js); the rest share the number, bars and slider
+function syncLegend() {
+  const own = groupedDots();
+  $("raceLegend").hidden = !own && !(VIEW === "crime" && PDRAW.length);
+  for (const id of ["bigRow", "hist", "rngRow", "legendNote", "scaleRow"]) $(id).hidden = own;
+  $("commuteSeg").hidden = VIEW !== "commute" || own;
 }
 
 function pickAreas(k) {
@@ -429,11 +490,18 @@ function pickAreas(k) {
     SHOW_HOMES = k === "homes";
     if (!SHOW_HOMES) hideBuildings();
   }
-  if (k !== "homes") setDataset(k);
+  if (VIEW !== "price") {
+    SHOW_PEOPLE = k === "homes";
+    if (!SHOW_PEOPLE) hideBuildings();
+    syncAreas();
+    K.clear();
+  }
+  if (k !== "homes" && k !== "police") setDataset(k);
   syncAreaButtons();
   setHeader();
   applyMeasure();
   showBuildings();
+  showPeople();
 }
 
 function setView(v) {
@@ -446,12 +514,8 @@ function setView(v) {
 
   // which controls this view shows
   $("measureSeg").hidden = v !== "price";
-  $("commuteSeg").hidden = v !== "commute";
   $("crimeSeg").hidden = !crime;
-  $("areaSeg").hidden = race || crime;
-  $("raceLegend").hidden = !race;
-  for (const id of ["bigRow", "hist", "rngRow", "legendNote", "scaleRow"])
-    $(id).hidden = race;
+  $("areaSeg").hidden = race;
 
   // the measure that goes with this view (remembering the last button pressed in each)
   if (v === "price") measure = pressed("mRent") ? "rent" : "value";
@@ -473,18 +537,16 @@ function setView(v) {
   }
   $("censusRow").hidden = v !== "price" || DS !== "zip";
 
-  for (const id of LAYERS)
-    for (const l of ["-fill", "-hover"])
-      if (map.getLayer(id + l))
-        map.setLayoutProperty(id + l, "visibility", race ? "none" : "visible");
-  applyBorders();
+  syncAreas();
   K.clear();
   setHeader();
   applyMeasure();
   applyHatch();
-  if (race) showDots();
-  else hideDots();
+  renderPeople(); // takes the last view's dots away
+  showPeople();
   showBuildings();
+  syncNames();
+  applyAreaLayerStyle();
 }
 
 // Prices: home value or rent

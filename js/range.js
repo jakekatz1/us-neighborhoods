@@ -7,7 +7,7 @@
 // the chosen range, for one measure; null ends are open (lowest / highest)
 const RNG = { m: null, lo: null, hi: null };
 
-const rngOn = () => RNG.m === measure && (RNG.lo != null || RNG.hi != null) && VIEW !== 'race';
+const rngOn = () => RNG.m === measure && (RNG.lo != null || RNG.hi != null) && !groupedDots();
 
 // a value -> its position on the color ramp
 const kOf = (x) => classOf({ [MEASURES[measure].prop]: x });
@@ -24,7 +24,7 @@ const inRange = () => {
 
 // opacities of the area colors and borders (used by every area layer)
 const fillOpacity = () => {
-  if (BLDG_ON || HD.on) return colorOpacity() * 0.15; // buildings drawn on top: the areas only hint
+  if (dotsOn()) return colorOpacity() * (groupedDots() ? 0 : 0.15); // dots drawn on top: the areas only hint
   return rngOn() ? ['case', inRange(), colorOpacity(), colorOpacity() * 0.1] : colorOpacity();
 };
 const lineOpacity = () => (rngOn() ? ['case', inRange(), 1, 0.12] : 1);

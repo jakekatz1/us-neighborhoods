@@ -143,7 +143,7 @@ let NAMES_ON = null; // whether the dot version of the names is in use
 const NAME_KEYS = ['text-opacity', 'icon-opacity', 'text-halo-width'];
 let NAME_ORIG = null;
 function syncNames() {
-  const dots = VIEW === 'race' || BLDG_ON || HD.on;
+  const dots = dotsOn();
   if (NAMES_ON === dots || !STREET.length) return;
   NAMES_ON = dots;
   const symbols = STREET.filter((id) => map.getLayer(id) && map.getLayer(id).type === 'symbol');

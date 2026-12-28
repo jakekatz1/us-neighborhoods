@@ -1,30 +1,44 @@
 /*
-  site.js: the map lives on two sites that look and work as one, so each stays under GitHub's 1 GB limit.
-    us-home-values     Prices (home values and rent)
-    us-neighborhoods   Income, Race, Commute, Crime and Age, plus the area shapes and numbers both sites use
-
-  Both run the same code; this file is the only difference. A tab that belongs to the other site opens it at the same
-  spot. Both are on the same web address (jakekatz1.github.io), so they can read each other's data files.
+  site.js: which page lives on which site. All sites run exactly this code and look like one map; each has its own
+  repository, so none comes near GitHub's 1 GB limit. They share a web address (jakekatz1.github.io), so any of them can
+  read the others' data files, and a tab that lives elsewhere opens that site at the same spot.
 */
 
-const SITE = {
-  views: ['income', 'race', 'commute', 'crime', 'age'], // the tabs shown here
-  other: '../us-home-values/',
-  // data files kept on the other site, by the start of their path
-  elsewhere: /^(v\/hv\/|hb\/)/,
+const SITES = {
+  price: 'us-home-values',
+  income: 'us-neighborhoods',
+  race: 'us-neighborhoods',
+  commute: 'us-neighborhoods',
+  crime: 'us-neighborhoods',
+  age: 'us-neighborhoods',
+};
+const HERE = location.pathname.split('/')[1]; // this site's name
+
+// where data files are kept, by the start of their path; anything else is shared by all pages
+const SHARED = 'us-neighborhoods';
+const KEPT = [
+  [/^(v\/hv\/|hb\/)/, SITES.price],
+  [/^p\/i/, SITES.income],
+  [/^d\/(0\.|1\/)/, SITES.race],
+  [/^p\/c/, SITES.commute],
+  [/^(n\/|c\/|v\/crime\/)/, SITES.crime],
+  [/^(bl\/|v\/fp\/|p\/h)/, SITES.age],
+];
+const dataPath = (url) => {
+  const at = (KEPT.find(([start]) => start.test(url)) || [null, SHARED])[1];
+  return at === HERE ? url : '/' + at + '/' + url;
 };
 
-const dataPath = (url) => (SITE.elsewhere.test(url) ? SITE.other + url : url);
-
-// where the page opens: ?view=race#zoom/latitude/longitude, as the other site's links give it
+// where the page opens: ?view=race#zoom/latitude/longitude, as the other sites' links give it
+const isHere = (view) => SITES[view] === HERE;
 const START = {
-  view: new URLSearchParams(location.search).get('view') || SITE.views[0],
+  view: new URLSearchParams(location.search).get('view'),
   at: (location.hash.match(/^#([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)$/) || []).slice(1).map(Number),
 };
-if (!SITE.views.includes(START.view)) START.view = SITE.views[0];
+if (!SITES[START.view] || !isHere(START.view)) START.view = Object.keys(SITES).find(isHere) || 'price';
 
-// open the other site with this tab, at the same spot
+// open the site with this tab, at the same spot
 function openOtherSite(view) {
   const c = map.getCenter();
-  location.href = `${SITE.other}?view=${view}#${map.getZoom().toFixed(2)}/${c.lat.toFixed(5)}/${c.lng.toFixed(5)}`;
+  location.href = `/${SITES[view]}/?view=${view}#${map.getZoom().toFixed(2)}/${c.lat.toFixed(5)}/${c.lng.toFixed(5)}`;
 }
